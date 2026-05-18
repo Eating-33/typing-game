@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>小恐龍打字大冒險！</title>
+    <style>
+        /* 遊戲畫面整體樣式 */
+        body {
+            margin: 0;
+            padding: 0;
+            background: linear-gradient(to bottom, #e0f7fa, #fff9c4); /* 溫柔的藍黃漸層 */
+            font-family: 'Comic Sans MS', 'Microsoft JhengHei', sans-serif;
+            overflow: hidden;
+            user-select: none;
+        }
+
+        /* 上方計分板 */
+        #scoreboard {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            font-size: 24px;
+            font-weight: bold;
+            color: #37474f;
+            background: rgba(255, 255, 255, 0.8);
+            padding: 10px 20px;
+            border-radius: 20px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            z-index: 10;
+        }
+
+        /* 遊戲主舞台 */
+        #game-stage {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+        }
+
+        /* 字母氣球樣式 */
+        .balloon {
+            position: absolute;
+            width: 90px;
+            height: 110px;
+            background-color: #ff5252;
+            border-radius: 50% 50% 50% 50% / 40% 40% 60% 60%; /* 氣球形狀 */
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: 48px; /* 特大字體方便低年級觀看 */
+            font-weight: bold;
+            color: white;
+            box-shadow: inset -8px -8px 0px rgba(0,0,0,0.1), 2px 5px 10px rgba(0,0,0,0.15);
+            animation: floatUp 4s linear forwards; /* 往上飄移 */
+            cursor: pointer;
+        }
+
+        /* 氣球下方的綁線效果 */
+        .balloon::after {
+            content: "▲";
+            position: absolute;
+            bottom: -12px;
+            font-size: 14px;
+            color: inherit;
+        }
+
+        /* 氣球飄動動畫 */
+        @keyframes floatUp {
+            0% {
+                transform: translateY(105vh) scale(1);
+                opacity: 1;
+            }
+            90% {
+                opacity: 1;
+            }
+            100% {
+                transform: translateY(-15vh) scale(1);
+                opacity: 0;
+            }
+        }
+
+        /* 答對時的爆炸特效樣式 */
+        .pop-effect {
+            position: absolute;
+            font-size: 40px;
+            animation: popOut 0.3s ease-out forwards;
+            pointer-events: none;
+            z-index: 5;
+        }
+
+        @keyframes popOut {
+            0% { transform: scale(0.5); opacity: 1; }
+            100% { transform: scale(1.8); opacity: 0; }
+        }
+
+        /* 開始與結束畫面 */
+        .screen {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            background: rgba(255, 255, 255, 0.95);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 100;
+        }
+
+        h1 {
+            font-size: 48px;
+            color: #ff6f00;
+            margin-bottom: 10px;
+            text-shadow: 2px 2px 0px #ffe082;
+        }
+
+        p {
+            font-size: 20px;
+            color: #555;
+            margin-bottom: 30px;
+        }
+
+        .btn {
+            padding: 15px 40px;
+            font-size: 28px;
+            font-weight: bold;
+            background-color: #4caf50;
+            color: white;
+            border: none;
+            border-radius: 50px;
+            cursor: pointer;
+            box-shadow: 0 6px #388e3c;
+            transition: 0.1s;
+        }
+
+        .btn:active {
+            transform: translateY(4px);
+            box-shadow: 0 2px #388e3c;
+        }
+
+        .hidden {
+            display: none !important;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="scoreboard">⭐ 得分：<span id="score">0</span></div>
+
+    <div id="game-stage"></div>
+
+    <div id="start-screen" class="screen">
+        <h1>🎈 歡樂氣球打字機 🎈</h1>
+        <p>看見什麼字母，就按下鍵盤上對應的按鍵喔！</p>
+        <button class="btn" onclick="startGame()">開始遊戲</button>
+    </div>
+
+    <div id="end-screen" class="screen hidden">
+        <h1>🎉 太棒了！遊戲結束 🎉</h1>
+        <p>你今天拿到了 <span id="final-score" style="font-size: 36px; color: #e91e63; font-weight: bold;">0</span> 分喔！</p>
+        <button class="btn" onclick="startGame()">再玩一次</button>
+    </div>
+
+    <script>
+        const stage = document.getElementById('game-stage');
+        const scoreDisplay = document.getElementById('score');
+        const startScreen = document.getElementById('start-screen');
+        const endScreen = document.getElementById('end-screen');
+        const finalScoreDisplay = document.getElementById('final-score');
+
+        // 低年級適合的英文字母庫（這裡先用大寫字母，畫面看起來更清晰）
+        const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+        // 氣球顏色庫（粉嫩、明亮的顏色）
+        const colors = ["#ff5252", "#ff7043", "#ffca28", "#66bb6a", "#42a5f5", "#ab47bc", "#ec407a"];
+        
+        let score = 0;
+        let gameInterval;
+        let activeBalloons = [];
+        let isPlaying = false;
+
+        // 簡單的網頁音效產生器
+        function playSound(type) {
+            const ctx = new (window.AudioContext || window.webkitAudioContext)();
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+
+            if (type === 'pop') {
+                // 答對時的啵啵聲
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(400, ctx.currentTime);
+                osc.frequency.exponentialRampToValueAtTime(1200, ctx.currentTime + 0.1);
+                gain.gain.setValueAtTime(0.3, ctx.currentTime);
+                gain.gain.linearRampToValueAtTime(0, ctx.currentTime + 0.1);
+                osc.start();
+                osc.stop(ctx.currentTime + 0.1);
+            } else if (type === 'gameover') {
+                // 結束時的慶祝聲
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(523.25, ctx.currentTime); // C5
+                osc.frequency.setValueAtTime(659.25, ctx.currentTime + 0.1); // E5
+                osc.frequency.setValueAtTime(783.99, ctx.currentTime + 0.2); // G5
+                osc.frequency.setValueAtTime(1046.50, ctx.currentTime + 0.3); // C6
+                gain.gain.setValueAtTime(0.2, ctx.currentTime);
+                gain.gain.linearRampToValueAtTime(0, ctx.currentTime + 0.5);
+                osc.start();
+                osc.stop(ctx.currentTime + 0.5);
+            }
+        }
+
+        // 開始遊戲
+        function startGame() {
+            score = 0;
+            activeBalloons = [];
+            stage.innerHTML = '';
+            scoreDisplay.innerText = score;
+            isPlaying = true;
+
+            startScreen.classList.add('hidden');
+            endScreen.classList.add('hidden');
+
+            // 每 1.8 秒生出一顆新氣球 (速度適中，不會讓低年級孩子手忙腳亂)
+            gameInterval = setInterval(createBalloon, 1800);
+
+            // 倒數 40 秒結束遊戲（適合低年級的專注力長度）
+            setTimeout(endGame, 40000);
+        }
+
+        // 創造氣球
+        function createBalloon() {
+            if (!isPlaying) return;
+
+            const balloon = document.createElement('div');
+            balloon.classList.add('balloon');
+
+            // 隨機選一個字母與顏色
+            const randomLetter = alphabet[Math.floor(Math.random() * alphabet.length)];
+            const randomColor = colors[Math.floor(Math.random() * colors.length)];
+            
+            balloon.innerText = randomLetter;
+            balloon.style.backgroundColor = randomColor;
+            balloon.style.color = "white";
+
+            // 隨機水平位置 (避開兩側邊緣)
+            const randomX = Math.random() * (window.innerWidth - 120) + 20;
+            balloon.style.left = `${randomX}px`;
+
+            stage.appendChild(balloon);
+
+            // 把氣球資訊存入陣列
+            const balloonData = {
+                element: balloon,
+                letter: randomLetter
+            };
+            activeBalloons.push(balloonData);
+
+            // 當動畫結束（氣球飄到頂部消失）時，自動從網頁與陣列中移除
+            balloon.addEventListener('animationend', () => {
+                balloon.remove();
+                activeBalloons = activeBalloons.filter(b => b.element !== balloon);
+            });
+        }
+
+        // 監聽鍵盤輸入
+        document.addEventListener('keydown', (event) => {
+            if (!isPlaying) return;
+
+            // 將玩家按下的鍵轉為大寫字母
+            const pressedKey = event.key.toUpperCase();
+
+            // 尋找目前畫面上最早出現、且字母相符的氣球
+            const targetIndex = activeBalloons.findIndex(b => b.letter === pressedKey);
+
+            if (targetIndex !== -1) {
+                const targetBalloon = activeBalloons[targetIndex].element;
+                
+                // 播放啵啵音效
+                playSound('pop');
+
+                // 產生爆炸特效
+                createPopEffect(targetBalloon.offsetLeft + 45, targetBalloon.offsetTop + 55);
+
+                // 移除氣球
+                targetBalloon.remove();
+                activeBalloons.splice(targetIndex, 1);
+
+                // 加分
+                score += 10;
+                scoreDisplay.innerText = score;
+            }
+        });
+
+        // 爆炸特效
+        function createPopEffect(x, y) {
+            const effect = document.createElement('div');
+            effect.classList.add('pop-effect');
+            effect.innerText = "💥";
+            effect.style.left = `${x - 20}px`;
+            effect.style.top = `${y - 20}px`;
+            stage.appendChild(effect);
+
+            effect.addEventListener('animationend', () => {
+                effect.remove();
+            });
+        }
+
+        // 結束遊戲
+        function endGame() {
+            isPlaying = false;
+            clearInterval(gameInterval);
+            playSound('gameover');
+            
+            // 清空畫面
+            stage.innerHTML = '';
+            
+            // 顯示結算
+            finalScoreDisplay.innerText = score;
+            endScreen.classList.remove('hidden');
+        }
+    </script>
+</body>
+</html>
